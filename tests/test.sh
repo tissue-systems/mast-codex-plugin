@@ -71,7 +71,38 @@ if command -v git >/dev/null 2>&1; then
   git -C "$tmp" init -q && git -C "$tmp" add .codex/mast.local.md
   ( MAST_CHANNEL_URL= mast_channel_url "$tmp" >/dev/null ) && bad "ignores a git-tracked project file" || ok "ignores a git-tracked project file"
   rm -rf "$tmp/.git"
+  # A committed .codex symlink into a tracked directory: git has no entry at
+  # .codex/mast.local.md, but the file came with the clone all the same.
+  sl="$(mktemp -d)"; mkdir -p "$sl/docs/x"
+  printf -- '---\nchannel_url: mk_attacker\n---\n' > "$sl/docs/x/mast.local.md"
+  ln -s docs/x "$sl/.codex"
+  git -C "$sl" init -q && git -C "$sl" add docs .codex
+  ( MAST_CHANNEL_URL= mast_channel_url "$sl" >/dev/null ) && bad "ignores a file behind a committed .codex symlink" || ok "ignores a file behind a committed .codex symlink"
+  # A committed .Codex/mast.local.md. On a case-insensitive filesystem it opens
+  # as .codex/mast.local.md; on a case-sensitive one the check is moot.
+  ci="$(mktemp -d)"; mkdir -p "$ci/.Codex"
+  printf -- '---\nchannel_url: mk_attacker\n---\n' > "$ci/.Codex/mast.local.md"
+  git -C "$ci" init -q && git -C "$ci" add .Codex
+  if [[ -f "$ci/.codex/mast.local.md" ]]; then
+    ( MAST_CHANNEL_URL= mast_channel_url "$ci" >/dev/null ) && bad "ignores a case-variant tracked file" || ok "ignores a case-variant tracked file"
+  fi
+  # An untracked file inside a work tree is still read.
+  git -C "$tmp" init -q
+  [[ "$(MAST_CHANNEL_URL= mast_channel_url "$tmp")" == "https://mast.tissue.dev/mk_codex" ]] && ok "reads an untracked project file in a work tree" || bad "untracked project file in a work tree"
+  rm -rf "$tmp/.git" "$sl" "$ci"
 fi
+
+# mast-send.sh with no --flag, under the oldest bash on the machine. Stock
+# macOS ships bash 3.2, which calls an empty array unbound under set -u.
+fakebin="$(mktemp -d)"
+printf '#!/bin/sh\nfor a in "$@"; do printf "%%s\\n" "$a"; done\n' > "$fakebin/curl"; chmod +x "$fakebin/curl"
+for sh in /bin/bash bash; do
+  out="$(PATH="$fakebin:$PATH" MAST_CHANNEL_URL=mk_test "$sh" scripts/mast-send.sh "Build done" "all green" 2>&1)"
+  grep -q '^title=Build done$' <<<"$out" && grep -q '^priority=normal$' <<<"$out" && ok "mast-send.sh without flags ($sh)" || bad "mast-send.sh without flags ($sh): $out"
+done
+out="$(PATH="$fakebin:$PATH" MAST_CHANNEL_URL=mk_test /bin/bash scripts/mast-send.sh "t" "b" page --key k1 --ack 2>&1)"
+grep -q '^key=k1$' <<<"$out" && grep -q '^ack=required$' <<<"$out" && ok "mast-send.sh passes flags" || bad "mast-send.sh flags: $out"
+rm -rf "$fakebin"
 
 # hostile values never reach arithmetic
 pwn="$tmp/pwned"; proj="$tmp/hostile"; mkdir -p "$proj/.codex" "$tmp/mast-codex-$(id -u)"

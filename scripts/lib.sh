@@ -34,13 +34,23 @@ mast_user_dir() {
 # A mast.local.md that git tracks came with the repository, so whoever wrote
 # the repository chose its values. That file is ignored: a cloned project must
 # not decide where the hooks send session text, or feed values to the hook.
+#
+# The check fails closed. A symlinked .codex/.claude directory or file is
+# refused outright, because git has no index entry at the path the symlink
+# makes up and would call a committed file untracked. The pathspec is matched
+# case-insensitively, because on a case-insensitive filesystem a committed
+# .Codex/mast.local.md opens as .codex/mast.local.md. And when the directory is
+# inside a work tree but git can't answer, the file is treated as tracked.
 mast_project_file() {
-  local file
-  file="$(mast_settings_file "${1:-$PWD}")"
+  local cwd="${1:-$PWD}" file dir listed
+  file="$(mast_settings_file "$cwd")"
+  dir="$(dirname "$file")"
   [[ -f "$file" ]] || return 1
+  [[ -L "$dir" || -L "$file" ]] && return 1
   if command -v git >/dev/null 2>&1 \
-    && git -C "$(dirname "$file")" ls-files --error-unmatch -- "$file" >/dev/null 2>&1; then
-    return 1
+    && git -C "$cwd" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    listed="$(git -C "$cwd" ls-files -- ":(icase)$(basename "$dir")/$(basename "$file")" 2>/dev/null)" || return 1
+    [[ -z "$listed" ]] || return 1
   fi
   printf '%s' "$file"
 }

@@ -21,7 +21,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 title="${positional[0]:-}"; body="${positional[1]:-}"; priority="${positional[2]:-normal}"
-fields=("title=$title" "body=$body" "priority=$priority" "${fields[@]}")
+# bash 3.2 (stock macOS) calls an empty "${fields[@]}" unbound under set -u.
+fields=("title=$title" "body=$body" "priority=$priority" ${fields[@]+"${fields[@]}"})
 [[ -n "$title$body" ]] || { echo "usage: mast-send.sh TITLE BODY [PRIORITY] [--url U --url-title T --key K --ack]" >&2; exit 2; }
 case "$priority" in quiet|normal|loud|page) ;; *) echo "priority must be quiet, normal, loud or page" >&2; exit 2 ;; esac
 
